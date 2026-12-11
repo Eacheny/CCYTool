@@ -61,11 +61,12 @@ def main():
     assert core.parse_amounts("325,4", "IDR", "id")[0]["value"] == 325.4
     print("PASS 逗号3位千分位(636,919)与1-2位小数点")
 
-    # 汇率换算
-    cfg = core.load_config()
+    # 汇率换算（用内置基准值，避免硬编码过时汇率）
+    cfg = {"rates": {c: i[2] for c, i in core.CURRENCIES.items()}}
+    idr_rate = core.CURRENCIES["IDR"][2]
     v = core.to_cny(325400, "IDR", cfg)
-    assert abs(v - 325400 * 0.00045) < 1e-6
-    print("PASS 汇率换算 -> ¥%.2f" % v)
+    assert abs(v - 325400 * idr_rate) < 1e-6
+    print("PASS 汇率换算 -> ¥%.2f (IDR rate %.6f)" % (v, idr_rate))
 
     # 无单位金额默认货币可指定
     assert core.effective_currency({"default_currency_mode": "follow"}, "THB") == "THB"
