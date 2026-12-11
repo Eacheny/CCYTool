@@ -44,12 +44,24 @@ Input with an explicit symbol (e.g. `Rp20,000`, `฿1,500`) always ignores this 
 - OCR corrects common misreads (`Rp32S` → `Rp325`) and filters date noise
 - Multiple amounts in one text are listed individually (no summing)
 
+## Rates & accuracy
+
+Rates matter a lot (e.g. an old IDR rate of 0.00045 is ~24% off the live 0.000363). This tool:
+
+- Ships with **live benchmark rates** fetched 2026-12-11, so offline results are already close
+- **Auto-updates on startup** by default: fetches the latest rates in the background; silently falls back to built-in if offline
+- **Manual update**: click "Update live rates" in Settings
+- **Full control**: edit any currency's rate by hand for platform/bank settlement prices
+- Settings shows the current rate source (built-in / live) and update time
+
+> Rates are mid-market; actual buy/sell prices differ. Use your platform's settlement rate when needed.
+
 ## Main window & settings
 
 - **Live convert**: type or paste, results update as you type
 - **Screenshot OCR**: reads clipboard image using built-in Windows OCR (offline, free)
 - **Source currency**: dropdown
-- **Settings**: global hotkey, auto-copy, popup duration, auto-start, and per-currency CNY rate
+- **Settings**: global hotkey, auto-copy, popup duration, auto-start, auto/manual rate update, and per-currency CNY rate
 - **History**: recent conversions kept for 30 days
 
 ## Lightweight
