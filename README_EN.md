@@ -19,6 +19,15 @@ Both are fully customizable in Settings and cannot be set to the same combinatio
 
 No need to open the main window or touch the mouse.
 
+## Which currency for unitless numbers
+
+A number like `20,000` with **no currency symbol and no unit** needs a currency to convert from. By default it follows the currency selected in the main window (initially IDR). To fix it to one currency, use **Settings → Unitless numbers use**:
+
+- **Follow current selection** (default): uses whatever the main window dropdown shows
+- **Fixed currency**: always uses the chosen currency (e.g. always THB) regardless of the dropdown
+
+Input with an explicit symbol (e.g. `Rp20,000`, `฿1,500`) always ignores this setting. The popup labels inferred amounts with the currency used (e.g. "按THB").
+
 ## Recognition rules
 
 | Input | Meaning | Result |
