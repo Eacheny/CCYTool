@@ -8,20 +8,21 @@ import json
 import time
 
 APP_TITLE = "货币速算"
-APP_VERSION = "1.2"
+APP_VERSION = "1.3"
 
 # ---------------- 币种定义 ----------------
 # code: (名称, 符号列表, 默认汇率=1单位外币折合多少人民币)
+# 内置值来自 open.er-api.com 2026-12-11 实时汇率（离线基准，可联网更新覆盖）
 CURRENCIES = {
-    "IDR": ("印尼盾", ["Rp", "RP", "rp", "IDR", "idr"], 0.000450),
-    "THB": ("泰铢", ["฿", "THB", "thb", "B"], 0.2100),
-    "MYR": ("马来西亚林吉特", ["RM", "MYR", "myr"], 1.6300),
-    "VND": ("越南盾", ["₫", "VND", "vnd"], 0.000280),
-    "USD": ("美元", ["$", "USD", "usd", "US$"], 7.2500),
-    "SGD": ("新加坡元", ["S$", "SGD", "sgd"], 5.4000),
-    "PHP": ("菲律宾比索", ["₱", "PHP", "php"], 0.1250),
-    "JPY": ("日元", ["¥", "JPY", "jpy"], 0.0480),
-    "KRW": ("韩元", ["₩", "KRW", "krw"], 0.0052),
+    "IDR": ("印尼盾", ["Rp", "RP", "rp", "IDR", "idr"], 0.000363),
+    "THB": ("泰铢", ["฿", "THB", "thb", "B"], 0.19730),
+    "MYR": ("马来西亚林吉特", ["RM", "MYR", "myr"], 1.61990),
+    "VND": ("越南盾", ["₫", "VND", "vnd"], 0.000257),
+    "USD": ("美元", ["$", "USD", "usd", "US$"], 6.68820),
+    "SGD": ("新加坡元", ["S$", "SGD", "sgd"], 5.16409),
+    "PHP": ("菲律宾比索", ["₱", "PHP", "php"], 0.10420),
+    "JPY": ("日元", ["¥", "JPY", "jpy"], 0.04141),
+    "KRW": ("韩元", ["₩", "KRW", "krw"], 0.00507),
     "CNY": ("人民币", ["¥", "CNY", "元"], 1.0),
 }
 CURRENCY_ORDER = ["IDR", "THB", "MYR", "VND", "USD", "SGD", "PHP", "JPY", "KRW", "CNY"]
@@ -78,9 +79,14 @@ HISTORY_PATH = os.path.join(DATA_DIR, "ccy_history.json")
 HISTORY_DAYS = 30
 HISTORY_SECONDS = HISTORY_DAYS * 24 * 3600
 
+RATES_VERSION = 2  # 内置汇率版本，升级时刷新旧值
+
 DEFAULT_CONFIG = {
     "currency": "IDR",
     "rates": {code: info[2] for code, info in CURRENCIES.items()},
+    "rates_version": RATES_VERSION,
+    "rate_updated_at": "",  # 最近一次联网更新时间
+    "auto_update_rates": True,  # 启动时自动更新汇率
     "rate_source": {},   # code -> "custom" | "builtin"
     "source_lang": "auto",  # auto | id | th | zh
     "auto_copy": True,
@@ -107,6 +113,11 @@ def load_config():
                 cfg["ocr_hotkey"] = DEFAULT_CONFIG["ocr_hotkey"]
             if not cfg.get("default_currency_mode"):
                 cfg["default_currency_mode"] = DEFAULT_CONFIG["default_currency_mode"]
+            # 内置汇率升级：旧版本配置里的过时汇率重置为当前内置值
+            if int(cfg.get("rates_version", 1) or 1) < RATES_VERSION:
+                cfg["rates"] = {code: info[2] for code, info in CURRENCIES.items()}
+                cfg["rate_source"] = {}
+                cfg["rates_version"] = RATES_VERSION
             # 确保 rates 子键齐全
             rates = dict(cfg.get("rates") or {})
             for code, info in CURRENCIES.items():
@@ -123,6 +134,52 @@ def save_config(cfg):
             json.dump(cfg, f, ensure_ascii=False, indent=2)
     except Exception:
         pass
+
+
+# ---------------- 联网汇率 ----------------
+RATES_API = "https://open.er-api.com/v6/latest/CNY"
+
+
+def fetch_live_rates(timeout=8):
+    """
+    从 open.er-api.com 拉取实时汇率，返回 (rates_dict, update_time, error)。
+    rates_dict: {code: 1单位外币折合多少人民币}
+    显式绕过系统代理（用户环境常有失效代理导致卡住）。
+    """
+    try:
+        import urllib.request
+        # 构造不代理的 opener
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        req = urllib.request.Request(RATES_API, headers={"User-Agent": "CCYTool/1.3"})
+        with opener.open(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        if data.get("result") != "success":
+            return None, "", "汇率服务返回异常"
+        raw = data.get("rates") or {}
+        rates = {}
+        for code in CURRENCIES:
+            if code == "CNY":
+                rates[code] = 1.0
+            elif raw.get(code):
+                rates[code] = 1.0 / float(raw[code])  # API: 1 CNY = X 外币 -> 取倒数
+        updated = data.get("time_last_update_utc", "")
+        return rates, updated, None
+    except Exception as e:
+        return None, "", "联网更新失败: %s" % e
+
+
+def update_rates_from_network(cfg, timeout=8):
+    """拉取并写回配置；返回 (是否成功, 提示)。"""
+    rates, updated, err = fetch_live_rates(timeout)
+    if err:
+        return False, err
+    cfg["rates"] = rates
+    cfg["rate_updated_at"] = updated
+    cfg["rates_version"] = RATES_VERSION
+    # 联网更新视为非自定义（后续用户仍可在设置里改）
+    cfg["rate_source"] = {}
+    save_config(cfg)
+    return True, "汇率已更新（%s）" % (updated or "实时")
 
 
 def load_history():
