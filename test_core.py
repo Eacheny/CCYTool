@@ -82,6 +82,25 @@ def main():
     assert b["assumed"] is False
     print("PASS assumed 标记(无单位/有符号)")
 
+    # 旧配置迁移：无 rates_version 字段时，过时的 0.00045 必须被重置为内置值
+    # （曾出 bug：默认配置预置了新版本号，导致迁移分支永不触发）
+    import tempfile
+    import json
+    tmp_dir = tempfile.mkdtemp()
+    old_cfg = {"currency": "IDR", "rates": {"IDR": 0.00045}, "hotkey": "Ctrl+Shift+M"}
+    tmp_path = os.path.join(tmp_dir, "ccy_config.json")
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(old_cfg, f)
+    orig_path = core.CONFIG_PATH
+    try:
+        core.CONFIG_PATH = tmp_path
+        migrated = core.load_config()
+        assert migrated["rates"]["IDR"] == core.CURRENCIES["IDR"][2], "旧配置未迁移"
+        assert migrated["rates_version"] == core.RATES_VERSION
+    finally:
+        core.CONFIG_PATH = orig_path
+    print("PASS 旧配置汇率迁移(0.00045 -> 内置实时值)")
+
     print("\n全部测试通过")
 
 
