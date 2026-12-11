@@ -8,7 +8,7 @@ import json
 import time
 
 APP_TITLE = "货币速算"
-APP_VERSION = "1.3"
+APP_VERSION = "1.4"
 
 # ---------------- 币种定义 ----------------
 # code: (名称, 符号列表, 默认汇率=1单位外币折合多少人民币)
@@ -113,11 +113,24 @@ def load_config():
                 cfg["ocr_hotkey"] = DEFAULT_CONFIG["ocr_hotkey"]
             if not cfg.get("default_currency_mode"):
                 cfg["default_currency_mode"] = DEFAULT_CONFIG["default_currency_mode"]
-            # 内置汇率升级：旧版本配置里的过时汇率重置为当前内置值
-            if int(cfg.get("rates_version", 1) or 1) < RATES_VERSION:
+            # 内置汇率升级：用「用户文件里的」版本判断（不能用合并后的 cfg，
+            # 因为默认值已是最新版，会掩盖旧配置导致迁移永不触发）
+            user_ver = user.get("rates_version", 1)
+            try:
+                user_ver = int(user_ver or 1)
+            except Exception:
+                user_ver = 1
+            if user_ver < RATES_VERSION:
                 cfg["rates"] = {code: info[2] for code, info in CURRENCIES.items()}
                 cfg["rate_source"] = {}
+                cfg["rate_updated_at"] = ""
                 cfg["rates_version"] = RATES_VERSION
+                # 固化迁移结果，避免每次启动重复迁移
+                try:
+                    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+                        json.dump(cfg, f, ensure_ascii=False, indent=2)
+                except Exception:
+                    pass
             # 确保 rates 子键齐全
             rates = dict(cfg.get("rates") or {})
             for code, info in CURRENCIES.items():
