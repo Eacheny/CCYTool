@@ -122,6 +122,16 @@ class SettingsDialog(QDialog):
         self.autostart_cb.setChecked(bool(cfg.get("autostart", False)))
         form.addRow("", self.autostart_cb)
 
+        # 无单位金额默认货币（极速链路看不到主窗口下拉框，必须能独立指定）
+        self.unitless_combo = QComboBox()
+        self.unitless_combo.addItem("跟随主窗口当前选择", "follow")
+        for code in core.CURRENCY_ORDER:
+            self.unitless_combo.addItem("%s %s" % (code, core.CURRENCIES[code][0]), code)
+        mode = cfg.get("default_currency_mode", "follow")
+        idx = self.unitless_combo.findData(mode)
+        self.unitless_combo.setCurrentIndex(idx if idx >= 0 else 0)
+        form.addRow("无单位数字按哪国算：", self.unitless_combo)
+
         form.addRow("", QLabel("— 自定义汇率（1 单位外币 = 多少人民币）—"))
         self.rate_edits = {}
         for code in core.CURRENCY_ORDER:
@@ -149,6 +159,7 @@ class SettingsDialog(QDialog):
             "auto_copy": self.auto_copy_cb.isChecked(),
             "popup_seconds": self.seconds_spin.value(),
             "autostart": self.autostart_cb.isChecked(),
+            "default_currency_mode": self.unitless_combo.currentData(),
             "rates": rates,
         }
 
@@ -188,7 +199,8 @@ class Popup(QWidget):
             for a in amounts:
                 cny = core.to_cny(a["value"], a["currency"], cfg)
                 cny_values.append(cny)
-                lines.append("%s → %s" % (a["raw"], core.format_cny(cny)))
+                tag = " (按%s)" % a["currency"] if a.get("assumed") and a["currency"] != "CNY" else ""
+                lines.append("%s%s → %s" % (a["raw"], tag, core.format_cny(cny)))
             self.result.setText(core.format_cny(cny_values[0]) if cny_values else "")
             self.detail.setText("  |  ".join(lines[:4]))
             if cfg.get("auto_copy", True) and cny_values:
@@ -314,7 +326,8 @@ class MainWindow(QMainWindow):
         if not text:
             self.status.setText("就绪")
             return
-        amounts = core.parse_amounts(text, self.current_code(), "auto", ocr=False)
+        default_code = core.effective_currency(self.cfg, self.current_code())
+        amounts = core.parse_amounts(text, default_code, "auto", ocr=False)
         self.show_amounts(amounts)
 
     def show_amounts(self, amounts):
@@ -361,7 +374,8 @@ class MainWindow(QMainWindow):
             return
         self.input.setText(text)
         # 截图来源：启用 OCR 纠错与严格过滤
-        amounts = core.parse_amounts(text, self.current_code(), "id" if self.current_code() == "IDR" else "auto",
+        default_code = core.effective_currency(self.cfg, self.current_code())
+        amounts = core.parse_amounts(text, default_code, "id" if default_code == "IDR" else "auto",
                                      ocr=True, strict=True)
         self.table.setRowCount(0)
         self.show_amounts(amounts)
@@ -381,8 +395,9 @@ class MainWindow(QMainWindow):
         if not text:
             self.app.popup.show_results([], self.cfg, "剪贴板中没有文字或图片")
             return
-        amounts = core.parse_amounts(text, self.current_code(),
-                                     "id" if self.current_code() == "IDR" else "auto",
+        default_code = core.effective_currency(self.cfg, self.current_code())
+        amounts = core.parse_amounts(text, default_code,
+                                     "id" if default_code == "IDR" else "auto",
                                      ocr=used_ocr, strict=used_ocr)
         self.app.popup.show_results(amounts, self.cfg, text[:60])
         if amounts:
@@ -395,8 +410,9 @@ class MainWindow(QMainWindow):
             self.app.popup.show_results([], self.cfg,
                                         err or "剪贴板中没有图片，请先截图")
             return
-        lang = "id" if self.current_code() == "IDR" else "auto"
-        amounts = core.parse_amounts(text, self.current_code(), lang, ocr=True, strict=True)
+        default_code = core.effective_currency(self.cfg, self.current_code())
+        lang = "id" if default_code == "IDR" else "auto"
+        amounts = core.parse_amounts(text, default_code, lang, ocr=True, strict=True)
         self.app.popup.show_results(amounts, self.cfg, text[:60])
         if amounts:
             self.record_history(amounts)
