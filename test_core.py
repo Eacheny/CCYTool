@@ -1,0 +1,74 @@
+# -*- coding: utf-8 -*-
+"""解析核心测试。"""
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import core
+
+
+def vals(text, cur="IDR", lang="auto"):
+    return [(r["raw"], r["value"], r["currency"]) for r in core.parse_amounts(text, cur, lang)]
+
+
+def main():
+    # 用户截图中的两个例子（最关键）
+    r = core.parse_amounts("Rp325,4rb")
+    assert len(r) == 1, r
+    assert r[0]["value"] == 325400, r
+    assert r[0]["currency"] == "IDR", r
+    print("PASS Rp325,4rb -> 325400 IDR")
+
+    r = core.parse_amounts("Rp1,4jt")
+    assert len(r) == 1 and r[0]["value"] == 1400000, r
+    print("PASS Rp1,4jt -> 1400000 IDR")
+
+    # 不带单位
+    r = core.parse_amounts("Rp325400")
+    assert len(r) == 1 and r[0]["value"] == 325400, r
+    print("PASS 纯数字无单位")
+
+    # 泰铢
+    r = core.parse_amounts("฿1,500", "THB", "th")
+    assert len(r) == 1 and r[0]["value"] == 1500, r
+    print("PASS ฿1,500 -> 1500 THB")
+
+    # K / M 单位
+    r = core.parse_amounts("1.5K", "THB", "th")
+    assert len(r) == 1 and abs(r[0]["value"] - 1500) < 1e-6, r
+    print("PASS 1.5K -> 1500")
+
+    # 中文单位
+    r = core.parse_amounts("2万", "CNY", "zh")
+    assert len(r) == 1 and r[0]["value"] == 20000, r
+    print("PASS 2万 -> 20000")
+
+    # 多金额逐个提取（不求和）
+    r = core.parse_amounts("Rp325,4rb 和 Rp1,4jt", "IDR", "id")
+    assert len(r) == 2, r
+    assert [x["value"] for x in r] == [325400, 1400000], r
+    print("PASS 多金额逐个提取")
+
+    # 分隔符规则
+    assert core.normalize_number("1,234.56") == 1234.56
+    assert core.normalize_number("1.234.567") == 1234567
+    assert core.normalize_number("325,4", prefer_decimal_comma=True) == 325.4
+    print("PASS 小数点/千分位归一化")
+
+    # 逗号后 3 位应为千分位（实测 bug：636,919 曾被当成 636.919）
+    assert core.parse_amounts("636,919", "IDR", "id")[0]["value"] == 636919, "千分位 bug"
+    assert core.parse_amounts("Rp636,919", "IDR", "id")[0]["value"] == 636919, "千分位 bug"
+    assert core.parse_amounts("636,919.00", "IDR", "id")[0]["value"] == 636919.0
+    assert core.parse_amounts("325,4", "IDR", "id")[0]["value"] == 325.4
+    print("PASS 逗号3位千分位(636,919)与1-2位小数点")
+
+    # 汇率换算
+    cfg = core.load_config()
+    v = core.to_cny(325400, "IDR", cfg)
+    assert abs(v - 325400 * 0.00045) < 1e-6
+    print("PASS 汇率换算 -> ¥%.2f" % v)
+
+    print("\n全部测试通过")
+
+
+if __name__ == "__main__":
+    main()
