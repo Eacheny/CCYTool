@@ -7,7 +7,7 @@ import time
 import ctypes
 from ctypes import wintypes
 
-from PySide6.QtCore import Qt, QTimer, QAbstractNativeEventFilter, QPoint
+from PySide6.QtCore import Qt, QTimer, QAbstractNativeEventFilter, QPoint, QThread, Signal
 from PySide6.QtGui import QFont, QCursor, QKeySequence, QShortcut, QIcon, QPixmap, QPainter, QColor
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
@@ -18,6 +18,20 @@ from PySide6.QtWidgets import (
 
 import core
 import ocr
+
+
+class RatesWorker(QThread):
+    """后台拉取实时汇率，避免阻塞界面。"""
+    done = Signal(object, object, object)  # rates, updated, error
+
+    def __init__(self, timeout=8, parent=None):
+        super().__init__(parent)
+        self.timeout = timeout
+
+    def run(self):
+        rates, updated, err = core.fetch_live_rates(timeout=self.timeout)
+        self.done.emit(rates, updated, err)
+
 
 # ---- Windows 全局热键 ----
 user32 = ctypes.windll.user32
@@ -132,7 +146,23 @@ class SettingsDialog(QDialog):
         self.unitless_combo.setCurrentIndex(idx if idx >= 0 else 0)
         form.addRow("无单位数字按哪国算：", self.unitless_combo)
 
-        form.addRow("", QLabel("— 自定义汇率（1 单位外币 = 多少人民币）—"))
+        form.addRow("", QLabel("— 汇率（1 单位外币 = 多少人民币）—"))
+        updated = cfg.get("rate_updated_at", "")
+        src = "联网更新" if updated else "内置基准"
+        self.rate_time_label = QLabel("当前来源：%s%s" % (
+            src, ("（%s）" % updated) if updated else ""))
+        self.rate_time_label.setStyleSheet("font-size:12px; color:#666;")
+        form.addRow("", self.rate_time_label)
+
+        rate_btn_row = QHBoxLayout()
+        self.update_rates_btn = QPushButton("联网更新实时汇率")
+        self.update_rates_btn.clicked.connect(self.on_update_rates)
+        rate_btn_row.addWidget(self.update_rates_btn)
+        self.auto_update_cb = QCheckBox("启动时自动更新")
+        self.auto_update_cb.setChecked(bool(cfg.get("auto_update_rates", True)))
+        rate_btn_row.addWidget(self.auto_update_cb)
+        form.addRow("", rate_btn_row)
+
         self.rate_edits = {}
         for code in core.CURRENCY_ORDER:
             name = core.CURRENCIES[code][0]
@@ -146,6 +176,27 @@ class SettingsDialog(QDialog):
         layout.addLayout(form)
         layout.addWidget(buttons)
 
+    def on_update_rates(self):
+        """点击联网更新：后台拉取实时汇率并刷新输入框。"""
+        self.update_rates_btn.setEnabled(False)
+        self.update_rates_btn.setText("更新中…")
+        self._rates_worker = RatesWorker(timeout=8, parent=self)
+        self._rates_worker.done.connect(self._on_rates_fetched)
+        self._rates_worker.start()
+
+    def _on_rates_fetched(self, rates, updated, err):
+        self.update_rates_btn.setEnabled(True)
+        self.update_rates_btn.setText("联网更新实时汇率")
+        if err:
+            QMessageBox.warning(self, core.APP_TITLE, err)
+            return
+        for code, val in rates.items():
+            if code in self.rate_edits:
+                self.rate_edits[code].setText(str(val))
+        self.rate_time_label.setText("当前来源：联网更新（%s）" % (updated or "实时"))
+        self._live_updated = updated
+        QMessageBox.information(self, core.APP_TITLE, "汇率已更新为实时值，点「确定」保存。")
+
     def values(self):
         rates = {}
         for code, ed in self.rate_edits.items():
@@ -153,15 +204,19 @@ class SettingsDialog(QDialog):
                 rates[code] = float(ed.text().strip())
             except Exception:
                 pass
-        return {
+        result = {
             "hotkey": self.hotkey_edit.keySequence().toString(),
             "ocr_hotkey": self.ocr_hotkey_edit.keySequence().toString(),
             "auto_copy": self.auto_copy_cb.isChecked(),
             "popup_seconds": self.seconds_spin.value(),
             "autostart": self.autostart_cb.isChecked(),
             "default_currency_mode": self.unitless_combo.currentData(),
+            "auto_update_rates": self.auto_update_cb.isChecked(),
             "rates": rates,
         }
+        if getattr(self, "_live_updated", None):
+            result["rate_updated_at"] = self._live_updated
+        return result
 
 
 class Popup(QWidget):
@@ -245,6 +300,24 @@ class MainWindow(QMainWindow):
         QApplication.instance().installNativeEventFilter(self.hotkey_filter)
         self.register_hotkey(self.cfg.get("hotkey", "Ctrl+Shift+M"))
         self.register_ocr_hotkey(self.cfg.get("ocr_hotkey", "Ctrl+Shift+S"))
+        # 启动时异步更新汇率（延迟触发，不阻塞界面出现）
+        if self.cfg.get("auto_update_rates", True):
+            QTimer.singleShot(400, self._auto_update_rates)
+
+    def _auto_update_rates(self):
+        """后台静默更新汇率，失败不影响使用。"""
+        self._rates_worker = RatesWorker(timeout=6, parent=self)
+        self._rates_worker.done.connect(self._on_rates_updated)
+        self._rates_worker.start()
+
+    def _on_rates_updated(self, rates, updated, err):
+        if err or not rates:
+            return
+        self.cfg["rates"] = rates
+        self.cfg["rate_updated_at"] = updated
+        self.cfg["rates_version"] = core.RATES_VERSION
+        core.save_config(self.cfg)
+        self.on_text_changed()  # 用新汇率刷新当前结果
 
     # ---------- 界面 ----------
     def build_ui(self):
