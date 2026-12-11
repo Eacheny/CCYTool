@@ -67,6 +67,20 @@ def main():
     assert abs(v - 325400 * 0.00045) < 1e-6
     print("PASS 汇率换算 -> ¥%.2f" % v)
 
+    # 无单位金额默认货币可指定
+    assert core.effective_currency({"default_currency_mode": "follow"}, "THB") == "THB"
+    assert core.effective_currency({"default_currency_mode": "IDR"}, "THB") == "IDR"
+    assert core.effective_currency({"default_currency_mode": "THB"}, "IDR") == "THB"
+    assert core.effective_currency({}, "IDR") == "IDR"
+    print("PASS 无单位默认货币模式(follow/固定)")
+
+    # assumed 标记：无币种符号的数字用了默认货币
+    a = core.parse_amounts("20,000", "IDR", "id")[0]
+    assert a["assumed"] is True and a["currency"] == "IDR" and a["value"] == 20000
+    b = core.parse_amounts("Rp20,000", "IDR", "id")[0]
+    assert b["assumed"] is False
+    print("PASS assumed 标记(无单位/有符号)")
+
     print("\n全部测试通过")
 
 
