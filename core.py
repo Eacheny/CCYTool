@@ -8,7 +8,7 @@ import json
 import time
 
 APP_TITLE = "货币速算"
-APP_VERSION = "1.1"
+APP_VERSION = "1.2"
 
 # ---------------- 币种定义 ----------------
 # code: (名称, 符号列表, 默认汇率=1单位外币折合多少人民币)
@@ -87,6 +87,7 @@ DEFAULT_CONFIG = {
     "popup_seconds": 4,
     "hotkey": "Ctrl+Shift+M",
     "ocr_hotkey": "Ctrl+Shift+S",
+    "default_currency_mode": "follow",  # follow=跟随当前选择；否则为具体币种 code
     "autostart": False,
 }
 
@@ -104,6 +105,8 @@ def load_config():
                 cfg["hotkey"] = DEFAULT_CONFIG["hotkey"]
             if not cfg.get("ocr_hotkey"):
                 cfg["ocr_hotkey"] = DEFAULT_CONFIG["ocr_hotkey"]
+            if not cfg.get("default_currency_mode"):
+                cfg["default_currency_mode"] = DEFAULT_CONFIG["default_currency_mode"]
             # 确保 rates 子键齐全
             rates = dict(cfg.get("rates") or {})
             for code, info in CURRENCIES.items():
@@ -211,6 +214,19 @@ def normalize_number(text, prefer_decimal_comma=False):
         return None
 
 
+def effective_currency(cfg, current_code):
+    """无单位金额应使用的币种：
+    - default_currency_mode='follow' -> 跟随主窗口当前选择
+    - 具体 code -> 固定使用该币种
+    """
+    mode = cfg.get("default_currency_mode", "follow")
+    if mode == "follow" or not mode:
+        return current_code
+    if mode in CURRENCIES:
+        return mode
+    return current_code
+
+
 def detect_currency(sym, default_code):
     """根据符号推断币种 code；无法判断返回 default_code。"""
     if not sym:
@@ -309,6 +325,7 @@ def parse_amounts(text, default_currency="IDR", source_lang="auto", ocr=False, s
             "unit": unit,
             "value": value,
             "original": original,
+            "assumed": not known_sym,  # 无明确币种符号，使用了默认货币
         })
     return results
 
